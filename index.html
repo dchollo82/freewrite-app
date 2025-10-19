@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FreeWrite</title>
+  <meta name="description" content="Distraction-free writing app. Minimal, fast, and private.">
+  <style>
+    :root{
+      --bg: #ffffff;
+      --fg: #0f172a; /* slate-900 */
+      --muted:#64748b; /* slate-500 */
+      --accent:#1f2937; /* slate-800 */
+      --panel:#f8fafc;  /* slate-50 */
+      --border:#e2e8f0; /* slate-200 */
+    }
+    .dark{
+      --bg:#0b1020;
+      --fg:#e5e7eb;
+      --muted:#94a3b8;
+      --accent:#e2e8f0;
+      --panel:#0f172a;
+      --border:#1f2937;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font: 16px/1.6 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      background:var(--bg);
+      color:var(--fg);
+    }
+    header{
+      position:sticky; top:0; z-index:10;
+      display:flex; gap:.5rem; align-items:center; justify-content:space-between;
+      padding:.75rem 1rem; border-bottom:1px solid var(--border);
+      background:linear-gradient(var(--panel), var(--panel));
+      backdrop-filter:saturate(1.2) blur(6px);
+    }
+    .brand{font-weight:700; letter-spacing:.4px}
+    .toolbar{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+    button, .btn{
+      appearance:none; border:1px solid var(--border); background:var(--bg); color:var(--fg);
+      padding:.45rem .7rem; border-radius:.6rem; cursor:pointer; font-size:.95rem;
+    }
+    button:hover{background:var(--panel)}
+    .pill{border-radius:999px;}
+    .stat{color:var(--muted); font-size:.9rem}
+    main{max-width: 80ch; margin: 2rem auto; padding: 0 1rem 4rem}
+    #editor{
+      width:100%; min-height:65vh; resize:vertical;
+      border:1px solid var(--border); border-radius:12px;
+      padding:1rem 1.25rem; background:var(--bg); color:var(--fg);
+      outline:none;
+      font: 18px/1.75 ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+    }
+    #editor:focus{box-shadow:0 0 0 3px rgba(59,130,246,.2)}
+    footer{position:sticky; bottom:0; padding:.5rem 1rem; border-top:1px solid var(--border); background:var(--panel)}
+    .row{display:flex; gap:.75rem; align-items:center; justify-content:space-between; flex-wrap:wrap}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">FreeWrite</div>
+    <div class="toolbar">
+      <button id="newBtn" title="New (⌘/Ctrl+N)">New</button>
+      <label class="btn" for="openFile" title="Open (⌘/Ctrl+O)">Open<input id="openFile" type="file" accept=".txt,.md,.markdown,.rtf,.json,.html" class="hidden"></label>
+      <button id="saveBtn" title="Export (⌘/Ctrl+S)">Export</button>
+      <button id="darkBtn" class="pill" title="Toggle dark mode">☾</button>
+    </div>
+  </header>
+
+  <main>
+    <textarea id="editor" spellcheck="true" placeholder="Start writing…"></textarea>
+  </main>
+
+  <footer>
+    <div class="row">
+      <div class="stat" id="stats">0 words • 0 characters • 0 min</div>
+      <div class="stat">Saved locally ✓</div>
+    </div>
+  </footer>
+
+  <script>
+    // --- Constants
+    const STORAGE_KEY = 'freewrite-doc-v1';
+    const THEME_KEY = 'freewrite-theme';
+
+    const $ = s => document.querySelector(s);
+    const editor = $('#editor');
+    const stats = $('#stats');
+    const darkBtn = $('#darkBtn');
+    const newBtn = $('#newBtn');
+    const openInput = $('#openFile');
+    const saveBtn = $('#saveBtn');
+
+    // --- Load theme
+    const savedTheme = localStorage.getItem(THEME_KEY);
+    if(savedTheme === 'dark') document.documentElement.classList.add('dark');
+    darkBtn.textContent = document.documentElement.classList.contains('dark') ? '☀︎' : '☾';
+
+    // --- Load document
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if(saved){ editor.value = saved; }
+    updateStats();
+
+    // --- Autosave with debounce
+    let t;
+    editor.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        localStorage.setItem(STORAGE_KEY, editor.value);
+        updateStats();
+      }, 250);
+    });
+
+    // --- Theme toggle
+    darkBtn.addEventListener('click', () => {
+      document.documentElement.classList.toggle('dark');
+      const dark = document.documentElement.classList.contains('dark');
+      localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light');
+      darkBtn.textContent = dark ? '☀︎' : '☾';
+    });
+
+    // --- New doc
+    newBtn.addEventListener('click', () => {
+      if(editor.value.trim().length && !confirm('Clear current document? Changes are saved locally.')) return;
+      editor.value = '';
+      localStorage.setItem(STORAGE_KEY, '');
+      updateStats();
+      editor.focus();
+    });
+
+    // --- Open file
+    openInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if(!file) return;
+      const text = await file.text();
+      editor.value = text;
+      localStorage.setItem(STORAGE_KEY, text);
+      updateStats();
+      openInput.value = '';
+    });
+
+    // --- Export file
+    saveBtn.addEventListener('click', () => exportFile());
+    function exportFile(){
+      const text = editor.value || '';
+      const ts = new Date().toISOString().slice(0,10);
+      const name = prompt('File name', `freewrite-${ts}.md`) || `freewrite-${ts}.md`;
+      const blob = new Blob([text], {type:'text/markdown;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click();
+      a.remove(); URL.revokeObjectURL(url);
+    }
+
+    // --- Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      const cmd = e.metaKey || e.ctrlKey;
+      if(!cmd) return;
+      if(e.key.toLowerCase() === 's'){ e.preventDefault(); exportFile(); }
+      if(e.key.toLowerCase() === 'n'){ e.preventDefault(); newBtn.click(); }
+      if(e.key.toLowerCase() === 'o'){ e.preventDefault(); openInput.click(); }
+      if(e.key.toLowerCase() === 'd'){ e.preventDefault(); darkBtn.click(); }
+    });
+
+    // --- Stats (words, chars, read time)
+    function updateStats(){
+      const text = editor.value || '';
+      const words = (text.trim().match(/\b\w+\b/g) || []).length;
+      const chars = text.length;
+      const minutes = Math.max(0, Math.round(words / 200));
+      stats.textContent = `${words} words • ${chars} characters • ${minutes} min`;
+    }
+  </script>
+</body>
+</html>
